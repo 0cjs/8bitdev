@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+#   recvhex.bash BASE [DEV]: receive Intel HEX at 9600 bps 8N1, writing
+#   BASE.hex and BASE.bin. Start this before the program on the sender.
+set -Eeuo pipefail
+
+base=${1:?usage: $0 BASE [DEV]}; dev=${2:-/dev/ttyUSB0}
+
+exec 3<>"$dev"
+stty raw -echo clocal -crtscts cs8 -parenb -cstopb 9600 <&3
+echo 'Ready: start the program on the 8201.'
+sed -u '/^:00000001FF/q' <&3 | tr -d '\r' | tee "$base.hex"
+
+objcopy -I ihex -O binary "$base.hex" "$base.bin"       # verifies checksums
+#   objcopy silently pads gaps, so compare against the data actually received.
+got=$(awk '/^:......00/ { n += (length($0) - 11) / 2 } END { print n+0 }' "$base.hex")
+size=$(wc -c <"$base.bin")
+echo "data received: $got  image size: $((size))"
+(( got == size )) || { echo >&2 "$0: missing or duplicate records"; exit 1; }
+sha1sum "$base.bin"

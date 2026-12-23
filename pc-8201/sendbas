@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+#   sendbas.bash FILE [DEV]: send an ASCII BASIC program to a PC-8201.
+#   300 bps, so BASIC can tokenise each line without needing flow control.
+set -Eeuo pipefail
+
+file=${1:?usage: $0 FILE [DEV]}; dev=${2:-/dev/ttyUSB0}
+[[ -r $file ]] || { echo >&2 "$0: cannot read $file"; exit 1; }
+
+exec 3<>"$dev"
+stty raw -echo clocal -crtscts cs8 -parenb -cstopb 300 <&3
+read -rp '8201: enter  LOAD "COM:3N81NN"  then press Enter here. '
+{ tr -d '\r' <"$file" | tr '\n' '\r'; printf '\x1a'; } >&3      # ^Z = EOF
+echo "Sending; allow about $(( $(wc -c <"$file") / 30 + 1 )) s."
+#   Closing the port early could discard unsent data.
+read -rp '8201: wait for Ok, then press Enter here. '

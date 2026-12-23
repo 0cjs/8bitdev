@@ -1,15 +1,29 @@
 #!/usr/bin/env bash
-#   sendbas.bash FILE [DEV]: send an ASCII BASIC program to a PC-8201.
-#   300 bps, so BASIC can tokenise each line without needing flow control.
+#   [BAUD=n] [DELAY=ms] sendbas.bash FILE [DEV]
+#   Send an ASCII BASIC program to a PC-8201, pausing DELAY ms after each
+#   line to give BASIC time to tokenise it.
 set -Eeuo pipefail
 
-file=${1:?usage: $0 FILE [DEV]}; dev=${2:-/dev/ttyUSB0}
+file=${1:?usage: [BAUD=n] [DELAY=ms] $0 FILE [DEV]}; dev=${2:-/dev/ttyUSB0}
+baud=${BAUD:-9600}; delay=${DELAY:-200}
+codes=([300]=3 [600]=4 [1200]=5 [2400]=6 [4800]=7 [9600]=8 [19200]=9)
+code=${codes[baud]:?unsupported baud rate}
 [[ -r $file ]] || { echo >&2 "$0: cannot read $file"; exit 1; }
 
+#   Output returns once buffered by the kernel, so also wait out the
+#   transmission time, at 10 bits per character.
+send() {
+    local ms=$(( ${#1} * 10000 / baud + delay )) t
+    printf %s "$1" >&3
+    printf -v t '%d.%03d' $((ms / 1000)) $((ms % 1000))
+    sleep "$t"
+}
+
 exec 3<>"$dev"
-stty raw -echo clocal -crtscts cs8 -parenb -cstopb 300 <&3
-read -rp '8201: enter  LOAD "COM:3N81NN"  then press Enter here. '
-{ tr -d '\r' <"$file" | tr '\n' '\r'; printf '\x1a'; } >&3      # ^Z = EOF
-echo "Sending; allow about $(( $(wc -c <"$file") / 30 + 1 )) s."
-#   Closing the port early could discard unsent data.
-read -rp '8201: wait for Ok, then press Enter here. '
+stty raw -echo clocal -crtscts cs8 -parenb -cstopb "$baud" <&3
+read -rp "8201: enter  LOAD \"COM:${code}N81NN\"  then press Enter here. "
+while IFS= read -r line || [[ $line ]]; do
+    echo "$line"
+    send "${line%$'\r'}"$'\r'
+done <"$file"
+send $'\x1a'        # ^Z = EOF

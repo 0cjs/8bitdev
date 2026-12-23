@@ -8,7 +8,9 @@ base=${1:?usage: $0 BASE [DEV]}; dev=${2:-/dev/ttyUSB0}
 exec 3<>"$dev"
 stty raw -echo clocal -crtscts cs8 -parenb -cstopb 9600 <&3
 echo 'Ready: start the program on the 8201.'
-sed -u '/^:00000001FF/q' <&3 | tr -d '\r' | tee "$base.hex"
+sed -u -e $'s/\r$//' -e '/^:00000001FF/q' <&3 | tee "$base.hex" \
+    | { n=0; while read -r; do (( ++n % 8 )) || printf .; done; }  # 1 dot/256 bytes
+echo
 
 objcopy -I ihex -O binary "$base.hex" "$base.bin"       # verifies checksums
 #   objcopy silently pads gaps, so compare against the data actually received.
